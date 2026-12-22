@@ -1,52 +1,76 @@
-
 import SearchIcon from "@mui/icons-material/Search";
 import { Box, Button, MenuItem, TextField } from "@mui/material";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+
+const PROPERTY_CATEGORIES = [
+  { value: "All", label: "Any Property" },
+  { value: "APARTMENT", label: "Apartment" },
+  { value: "HOUSE", label: "House" },
+  { value: "VILLA", label: "Villa" },
+  { value: "PLOT", label: "Plot" },
+  { value: "COMMERCIAL", label: "Commercial" },
+];
 
 export default function Hero() {
-  const [type, setType] = useState("Buy");
+  const navigate = useNavigate();
+  const [listingType, setListingType] = useState("SALE");
   const [location, setLocation] = useState("");
-  const [category, setCategory] = useState("Any Property");
+  const [propertyType, setPropertyType] = useState("All");
 
   const handleSearch = (event) => {
     event.preventDefault();
 
-    const params = new URLSearchParams({
-      type,
-      location,
-      category,
-    });
+    const params = new URLSearchParams();
+    if (listingType) {
+      params.set("listingType", listingType);
+    }
+    if (location.trim()) {
+      params.set("location", location.trim());
+    }
+    if (propertyType && propertyType !== "All") {
+      params.set("propertyType", propertyType);
+    }
 
-    window.location.hash = `properties?${params.toString()}`;
+    navigate(`/properties?${params.toString()}`);
   };
 
   return (
-    <section className="hero" id="home">
+    <section className="hero" id="home" aria-labelledby="hero-heading">
       <div className="hero-overlay">
         <div className="hero-content">
           <p className="hero-tag">FIND YOUR PERFECT PLACE</p>
 
-          <h1>
+          <h1 id="hero-heading">
             Discover a place
             <br />
-            you'll <span>love to live.</span>
+            you&apos;ll <span>love to live.</span>
           </h1>
 
           <p className="hero-description">
-            Find beautiful properties for buying and renting.
-            Your dream property is just one step away.
+            Explore verified properties for buying and renting. Schedule an
+            online visit in three simple steps.
           </p>
 
-          <form className="search-box" onSubmit={handleSearch}>
-            <div className="search-tabs">
-              {["Buy", "Rent"].map((item) => (
+          <form
+            className="search-box"
+            onSubmit={handleSearch}
+            role="search"
+            aria-label="Search properties"
+          >
+            <div className="search-tabs" role="group" aria-label="Listing type">
+              {[
+                { value: "SALE", label: "Buy" },
+                { value: "RENT", label: "Rent" },
+              ].map((item) => (
                 <button
                   type="button"
-                  key={item}
-                  className={type === item ? "active" : ""}
-                  onClick={() => setType(item)}
+                  key={item.value}
+                  className={listingType === item.value ? "active" : ""}
+                  aria-pressed={listingType === item.value}
+                  onClick={() => setListingType(item.value)}
                 >
-                  {item}
+                  {item.label}
                 </button>
               ))}
             </div>
@@ -59,29 +83,28 @@ export default function Hero() {
                 onChange={(e) => setLocation(e.target.value)}
                 size="small"
                 fullWidth
+                inputProps={{ "aria-label": "Search by city or area" }}
               />
 
               <TextField
                 select
                 label="Property Type"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                value={propertyType}
+                onChange={(e) => setPropertyType(e.target.value)}
                 size="small"
                 fullWidth
               >
-                {["Any Property", "Apartment", "House", "Villa", "Office"].map(
-                  (item) => (
-                    <MenuItem key={item} value={item}>
-                      {item}
-                    </MenuItem>
-                  )
-                )}
+                {PROPERTY_CATEGORIES.map((item) => (
+                  <MenuItem key={item.value} value={item.value}>
+                    {item.label}
+                  </MenuItem>
+                ))}
               </TextField>
 
               <Button
                 type="submit"
                 variant="contained"
-                startIcon={<SearchIcon />}
+                startIcon={<SearchIcon aria-hidden="true" />}
                 className="search-button"
               >
                 Search

@@ -1,5 +1,5 @@
-
 import { Box, Typography } from "@mui/material";
+import { Link } from "react-router-dom";
 
 export default function Footer() {
   return (
@@ -10,28 +10,29 @@ export default function Footer() {
             Estate<span>Hub.</span>
           </Typography>
           <p>
-            Helping you discover the perfect place
-            to call home.
+            Trusted residential and commercial property rentals and resales
+            with transparent online visit scheduling.
           </p>
         </div>
 
-        <div>
+        <nav aria-label="Footer quick links">
           <h3>Quick Links</h3>
-          <a href="#home">Home</a>
-          <a href="#properties">Properties</a>
-          <a href="#about">About Us</a>
-        </div>
+          <Link to="/">Home</Link>
+          <Link to="/properties">All Properties</Link>
+          <Link to="/properties?listingType=SALE">Properties for Sale</Link>
+          <Link to="/properties?listingType=RENT">Properties for Rent</Link>
+        </nav>
 
         <div>
           <h3>Contact Us</h3>
           <p>Email: info@estatehub.example</p>
           <p>Phone: +91 98765 43210</p>
-          <p>India</p>
+          <p>Ahmedabad, Gujarat, India</p>
         </div>
       </Box>
 
       <div className="footer-bottom">
-        © 2026 EstateHub. All rights reserved.
+        © {new Date().getFullYear()} EstateHub. All rights reserved.
       </div>
     </footer>
   );

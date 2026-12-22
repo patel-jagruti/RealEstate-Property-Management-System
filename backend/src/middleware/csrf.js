@@ -19,10 +19,12 @@ const issueCsrfToken = (req, res) => {
   const token = crypto.randomBytes(32).toString("hex");
   const signature = createSignature(token);
 
+  const isProduction = process.env.NODE_ENV === "production";
+
   res.cookie(COOKIE_NAME, `${token}.${signature}`, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    secure: isProduction,
+    sameSite: process.env.COOKIE_SAME_SITE || (isProduction ? "none" : "lax"),
     path: "/",
     maxAge: 60 * 60 * 1000,
   });

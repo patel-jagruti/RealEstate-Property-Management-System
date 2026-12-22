@@ -1,87 +1,126 @@
-
+import SearchIcon from "@mui/icons-material/Search";
+import TuneIcon from "@mui/icons-material/Tune";
 import {
   Alert,
   Box,
   Button,
   Chip,
-  CircularProgress,
   FormControl,
   InputLabel,
   MenuItem,
   Select,
+  Skeleton,
   Slider,
   TextField,
   Typography,
 } from "@mui/material";
-
-import axios from "axios";
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
+import { fetchProperties } from "../api/client";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
 import PropertyCard from "../components/PropertyCard";
+import SEO from "../components/SEO";
+import { formatPrice } from "../utils/formatters";
 
-import SearchIcon from "@mui/icons-material/Search";
-import TuneIcon from "@mui/icons-material/Tune";
-
-const API_URL = "http://localhost:5000/api/properties";
+const VALID_LISTING_TYPES = new Set(["All", "SALE", "RENT"]);
+const VALID_PROPERTY_TYPES = new Set([
+  "All",
+  "APARTMENT",
+  "HOUSE",
+  "VILLA",
+  "PLOT",
+  "COMMERCIAL",
+]);
+const VALID_SORTS = new Set(["default", "low", "high"]);
 
 export default function Properties() {
-  const [properties, setProperties] = useState([]);
+  const [searchParams, setSearchParams] = useSearchParams();
 
+  const initialLocation = searchParams.get("location") || "";
+  const initialListing = VALID_LISTING_TYPES.has(
+    (searchParams.get("listingType") || "").toUpperCase()
+  )
+    ? searchParams.get("listingType").toUpperCase()
+    : "All";
+  const initialPropertyType = VALID_PROPERTY_TYPES.has(
+    (searchParams.get("propertyType") || "").toUpperCase()
+  )
+    ? searchParams.get("propertyType").toUpperCase()
+    : "All";
+  const initialSort = VALID_SORTS.has(searchParams.get("sort"))
+    ? searchParams.get("sort")
+    : "default";
+
+  const [properties, setProperties] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
-  const [location, setLocation] = useState("");
-  const [propertyType, setPropertyType] = useState("All");
-  const [listingType, setListingType] = useState("All");
-  const [sort, setSort] = useState("default");
-  const [maxPrice, setMaxPrice] = useState(20000000);
+  const [location, setLocation] = useState(initialLocation);
+  const [propertyType, setPropertyType] = useState(initialPropertyType);
+  const [listingType, setListingType] = useState(initialListing);
+  const [sort, setSort] = useState(initialSort);
+  const [maxPrice, setMaxPrice] = useState(null);
 
-  // Fetch properties from backend
-  useEffect(() => {
-    const fetchProperties = async () => {
-      try {
-        setLoading(true);
-        setError("");
-
-        const response = await axios.get(API_URL);
-
-        setProperties(response.data.data || []);
-      } catch (err) {
-        setError(
-          err.response?.data?.message ||
-          "Unable to load properties. Please try again."
-        );
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchProperties();
-  }, []);
-
-  // Format property price
-  const formatPrice = (price, listingType) => {
-    const amount = Number(price);
-
-    if (listingType === "RENT") {
-      return `₹${amount.toLocaleString("en-IN")} / month`;
-    }
-
-    if (amount >= 100000) {
-      return `₹${(amount / 100000).toFixed(2)} Lac`;
-    }
-
-    return `₹${amount.toLocaleString("en-IN")}`;
+  const handleRetry = () => {
+    setLoading(true);
+    setError("");
+    setReloadKey((prev) => prev + 1);
   };
 
-  // Filter and sort properties
+  useEffect(() => {
+    const controller = new AbortController();
+
+    fetchProperties({}, controller.signal)
+      .then((data) => {
+        setProperties(data);
+        setError("");
+      })
+      .catch((err) => {
+        if (err.name === "CanceledError" || err.code === "ERR_CANCELED") return;
+        setError(
+          err.response?.data?.message ||
+            "Unable to load properties. Please try again."
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [reloadKey]);
+
+  // Keep URL query params synced with active filters
+  useEffect(() => {
+    const nextParams = new URLSearchParams();
+    if (location.trim()) nextParams.set("location", location.trim());
+    if (listingType !== "All") nextParams.set("listingType", listingType);
+    if (propertyType !== "All") nextParams.set("propertyType", propertyType);
+    if (sort !== "default") nextParams.set("sort", sort);
+    setSearchParams(nextParams, { replace: true });
+  }, [location, listingType, propertyType, sort, setSearchParams]);
+
+  const priceCeiling = useMemo(() => {
+    const highest = properties.reduce(
+      (max, item) => Math.max(max, Number(item.price) || 0),
+      0
+    );
+    return Math.max(20000000, Math.ceil(highest / 1000000) * 1000000);
+  }, [properties]);
+
+  const effectiveMaxPrice = maxPrice ?? priceCeiling;
+
   const filteredProperties = useMemo(() => {
-    let result = properties.filter((property) => {
-      const matchesLocation = property.location
-        .toLowerCase()
-        .includes(location.trim().toLowerCase());
+    const query = location.trim().toLowerCase();
+    const result = properties.filter((property) => {
+      const matchesLocation =
+        !query ||
+        property.location.toLowerCase().includes(query) ||
+        property.title.toLowerCase().includes(query);
 
       const matchesType =
         propertyType === "All" ||
@@ -91,119 +130,102 @@ export default function Properties() {
         listingType === "All" ||
         property.listingType === listingType.toUpperCase();
 
-      const matchesPrice = Number(property.price) <= maxPrice;
+      const matchesPrice = Number(property.price) <= effectiveMaxPrice;
 
-      return (
-        matchesLocation &&
-        matchesType &&
-        matchesListing &&
-        matchesPrice
-      );
+      return matchesLocation && matchesType && matchesListing && matchesPrice;
     });
 
     if (sort === "low") {
-      result.sort(
-        (a, b) => Number(a.price) - Number(b.price)
-      );
+      result.sort((a, b) => Number(a.price) - Number(b.price));
     } else if (sort === "high") {
-      result.sort(
-        (a, b) => Number(b.price) - Number(a.price)
-      );
+      result.sort((a, b) => Number(b.price) - Number(a.price));
     }
 
     return result;
-  }, [
-    properties,
-    location,
-    propertyType,
-    listingType,
-    sort,
-    maxPrice,
-  ]);
+  }, [properties, location, propertyType, listingType, sort, effectiveMaxPrice]);
 
-  const propertiesWithFormattedPrice = filteredProperties.map(
-    (property) => ({
-      ...property,
-      price: formatPrice(property.price, property.listingType),
-      type: property.propertyType,
-      image: property.imageUrl,
-      status:
-        property.listingType === "SALE"
-          ? "For Sale"
-          : "For Rent",
-    })
-  );
+  const hasActiveFilters =
+    Boolean(location.trim()) ||
+    propertyType !== "All" ||
+    listingType !== "All" ||
+    sort !== "default" ||
+    (maxPrice !== null && maxPrice < priceCeiling);
 
   const resetFilters = () => {
     setLocation("");
     setPropertyType("All");
     setListingType("All");
     setSort("default");
-    setMaxPrice(20000000);
+    setMaxPrice(null);
   };
 
   return (
     <>
+      <SEO
+        title="Explore Properties for Sale & Rent"
+        description="Browse available residential and commercial properties for sale or rent. Filter by location, property type, and budget, and schedule a visit online."
+        path="/properties"
+      />
+
       <Navbar />
 
-      <main className="listing-page">
+      <main id="main-content" className="listing-page">
         <section className="listing-hero">
           <p className="section-tag">FIND YOUR NEXT PROPERTY</p>
-
           <h1>Explore Our Properties</h1>
-
           <p>
-            Discover properties that match your lifestyle,
-            budget and location.
+            Discover properties that match your lifestyle, budget, and location.
           </p>
         </section>
 
-        <section className="listing-container">
+        <section className="listing-container" aria-label="Property listings and filters">
           <div className="listing-heading">
             <div>
               <h2>Available Properties</h2>
-
-              <p>
+              <p role="status" aria-live="polite">
                 {loading
                   ? "Loading properties..."
-                  : `${filteredProperties.length} properties found`}
+                  : `${filteredProperties.length} ${
+                      filteredProperties.length === 1 ? "property" : "properties"
+                    } found`}
               </p>
             </div>
 
             <Button
               variant="outlined"
-              startIcon={<TuneIcon />}
+              startIcon={<TuneIcon aria-hidden="true" />}
               onClick={resetFilters}
+              disabled={!hasActiveFilters}
             >
               Reset Filters
             </Button>
           </div>
 
-          <div className="filter-panel">
+          <div className="filter-panel" role="search" aria-label="Filter properties">
             <div className="filter-field">
               <TextField
                 fullWidth
-                label="Search Location"
-                placeholder="e.g. Satellite"
+                label="Search Location or Title"
+                placeholder="e.g. Satellite, Villa"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 InputProps={{
-                  endAdornment: <SearchIcon color="action" />,
+                  endAdornment: <SearchIcon color="action" aria-hidden="true" />,
                 }}
               />
             </div>
 
             <div className="filter-field">
               <FormControl fullWidth>
-                <InputLabel>Listing Type</InputLabel>
-
+                <InputLabel id="listing-type-label">Listing Type</InputLabel>
                 <Select
+                  labelId="listing-type-label"
                   value={listingType}
                   label="Listing Type"
                   onChange={(e) => setListingType(e.target.value)}
                 >
                   <MenuItem value="All">All Properties</MenuItem>
-                  <MenuItem value="SALE">Buy</MenuItem>
+                  <MenuItem value="SALE">Buy (Resale)</MenuItem>
                   <MenuItem value="RENT">Rent</MenuItem>
                 </Select>
               </FormControl>
@@ -211,9 +233,9 @@ export default function Properties() {
 
             <div className="filter-field">
               <FormControl fullWidth>
-                <InputLabel>Property Type</InputLabel>
-
+                <InputLabel id="property-type-label">Property Type</InputLabel>
                 <Select
+                  labelId="property-type-label"
                   value={propertyType}
                   label="Property Type"
                   onChange={(e) => setPropertyType(e.target.value)}
@@ -230,9 +252,9 @@ export default function Properties() {
 
             <div className="filter-field">
               <FormControl fullWidth>
-                <InputLabel>Sort By</InputLabel>
-
+                <InputLabel id="sort-by-label">Sort By</InputLabel>
                 <Select
+                  labelId="sort-by-label"
                   value={sort}
                   label="Sort By"
                   onChange={(e) => setSort(e.target.value)}
@@ -245,23 +267,25 @@ export default function Properties() {
             </div>
 
             <div className="price-filter">
-              <Typography fontWeight={600}>
-                Maximum Price: ₹{maxPrice.toLocaleString("en-IN")}
+              <Typography fontWeight={600} id="max-price-label">
+                Maximum Price: {formatPrice(effectiveMaxPrice, "SALE")}
+                {effectiveMaxPrice >= priceCeiling ? "+" : ""}
               </Typography>
 
               <Slider
-                value={maxPrice}
+                value={effectiveMaxPrice}
                 onChange={(_, value) => setMaxPrice(value)}
                 min={20000}
-                max={20000000}
+                max={priceCeiling}
                 step={100000}
                 valueLabelDisplay="auto"
-                aria-label="Maximum property price"
+                valueLabelFormat={(v) => `₹${v.toLocaleString("en-IN")}`}
+                aria-labelledby="max-price-label"
               />
             </div>
           </div>
 
-          <div className="active-filters">
+          <div className="active-filters" aria-label="Active filters">
             {listingType !== "All" && (
               <Chip
                 label={listingType === "SALE" ? "Buy" : "Rent"}
@@ -276,24 +300,45 @@ export default function Properties() {
               />
             )}
 
-            {location && (
+            {location.trim() && (
               <Chip
-                label={location}
+                label={`Location: ${location.trim()}`}
                 onDelete={() => setLocation("")}
+              />
+            )}
+
+            {maxPrice !== null && maxPrice < priceCeiling && (
+              <Chip
+                label={`Up to ₹${maxPrice.toLocaleString("en-IN")}`}
+                onDelete={() => setMaxPrice(null)}
               />
             )}
           </div>
 
           {loading ? (
-            <Box
-              sx={{
-                display: "flex",
-                justifyContent: "center",
-                padding: 6,
-              }}
+            <div
+              className="property-grid"
+              role="status"
+              aria-label="Loading property listings"
             >
-              <CircularProgress />
-            </Box>
+              {[1, 2, 3, 4, 5, 6].map((item) => (
+                <Box
+                  key={item}
+                  sx={{
+                    border: "1px solid #e8eaec",
+                    borderRadius: "9px",
+                    overflow: "hidden",
+                    p: 2,
+                  }}
+                >
+                  <Skeleton variant="rectangular" height={200} sx={{ borderRadius: 1 }} />
+                  <Skeleton variant="text" width="45%" height={34} sx={{ mt: 2 }} />
+                  <Skeleton variant="text" width="80%" height={28} />
+                  <Skeleton variant="text" width="60%" />
+                  <Skeleton variant="rectangular" height={38} sx={{ mt: 2, borderRadius: 1 }} />
+                </Box>
+              ))}
+            </div>
           ) : error ? (
             <Alert
               severity="error"
@@ -301,7 +346,7 @@ export default function Properties() {
                 <Button
                   color="inherit"
                   size="small"
-                  onClick={() => window.location.reload()}
+                  onClick={handleRetry}
                 >
                   Retry
                 </Button>
@@ -311,32 +356,33 @@ export default function Properties() {
             </Alert>
           ) : filteredProperties.length > 0 ? (
             <div className="property-grid">
-              {propertiesWithFormattedPrice.map((property) => (
-                <PropertyCard
-                  key={property.id}
-                  property={property}
-                />
+              {filteredProperties.map((property) => (
+                <PropertyCard key={property.id} property={property} />
               ))}
             </div>
           ) : (
             <Box className="empty-properties">
-              <Typography variant="h5">
-                No properties found
-              </Typography>
+              <Typography variant="h5">No properties found</Typography>
 
               <Typography color="text.secondary">
                 {properties.length === 0
-                  ? "There are currently no available properties."
-                  : "Try changing your search or filters."}
+                  ? "There are currently no available properties listed."
+                  : "No listings match your current search or filters."}
               </Typography>
 
-              <Button
-                onClick={resetFilters}
-                variant="contained"
-                sx={{ mt: 2 }}
-              >
-                Clear Filters
-              </Button>
+              {hasActiveFilters ? (
+                <Button onClick={resetFilters} variant="contained" sx={{ mt: 1 }}>
+                  Clear Filters
+                </Button>
+              ) : (
+                <Button
+                  onClick={handleRetry}
+                  variant="contained"
+                  sx={{ mt: 1 }}
+                >
+                  Refresh Listings
+                </Button>
+              )}
             </Box>
           )}
         </section>

@@ -75,6 +75,7 @@ RealEstate/
 | `GET` | `/api/properties` | List `AVAILABLE` properties (supports `location`, `propertyType`, `listingType`, `minPrice`, `maxPrice`, `sort=low\|high`) |
 | `GET` | `/api/properties/:id` | Fetch a single `AVAILABLE` property by ID |
 | `POST` | `/api/bookings` | Create a property visit booking (requires `X-CSRF-Token`, `csrf-token` cookie, and `Idempotency-Key` UUID) |
+| `GET` | `/sitemap.xml` | Dynamic XML sitemap including all `AVAILABLE` property listings |
 
 ## Installation and Setup
 
@@ -142,11 +143,11 @@ npm run dev
 
 The Vite development server runs on `http://localhost:5173`.
 
-- Optional frontend environment variable (`frontend/.env`):
+- Optional frontend environment variable (`frontend/.env`, see `frontend/.env.example`):
   ```env
   VITE_API_URL=http://localhost:5000/api
   ```
-  *(Used by `Booking.jsx`; `Properties.jsx` and `PropertyDetails.jsx` currently target `http://localhost:5000/api/properties`.)*
+  *(Used across all frontend API calls via `frontend/src/api/client.js`.)*
 
 Other available frontend scripts:
 

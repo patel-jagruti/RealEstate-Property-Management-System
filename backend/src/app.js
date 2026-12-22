@@ -18,12 +18,27 @@ const {
 
 const app = express();
 
+// Trust first proxy (required for rate-limit & secure cookies behind Render/Railway/Nginx)
+app.set("trust proxy", 1);
+
+const allowedOrigins = (process.env.FRONTEND_URL || "http://localhost:5173")
+  .split(",")
+  .map((origin) => origin.trim().replace(/\/$/, ""))
+  .filter(Boolean);
+
 // Security middleware
 app.use(helmet());
 
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL || "http://localhost:5173",
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      const normalized = origin.replace(/\/$/, "");
+      if (allowedOrigins.includes(normalized)) {
+        return callback(null, true);
+      }
+      return callback(new Error("Not allowed by CORS"));
+    },
     credentials: true,
     allowedHeaders: ["Content-Type", "X-CSRF-Token", "Idempotency-Key"],
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
@@ -59,6 +74,70 @@ app.use("/api/properties", propertyRoutes);
 
 // Booking API
 app.use("/api/bookings", bookingRoutes);
+
+const escapeXml = (value = "") =>
+  String(value).replace(/[<>&'"]/g, (ch) => {
+    const map = {
+      "<": "&lt;",
+      ">": "&gt;",
+      "&": "&amp;",
+      "'": "&apos;",
+      '"': "&quot;",
+    };
+    return map[ch];
+  });
+
+const serveSitemap = async (req, res, next) => {
+  try {
+    const siteBase = (allowedOrigins[0] || "http://localhost:5173").replace(
+      /\/$/,
+      ""
+    );
+    const properties = await prisma.property.findMany({
+      where: { status: "AVAILABLE" },
+      select: { id: true, updatedAt: true },
+      orderBy: { updatedAt: "desc" },
+    });
+
+    const staticUrls = [
+      { loc: `${siteBase}/`, changefreq: "daily", priority: "1.0" },
+      { loc: `${siteBase}/properties`, changefreq: "daily", priority: "0.9" },
+    ];
+
+    const propertyUrls = properties.map((p) => ({
+      loc: `${siteBase}/properties/${p.id}`,
+      lastmod: p.updatedAt.toISOString().slice(0, 10),
+      changefreq: "weekly",
+      priority: "0.8",
+    }));
+
+    const urls = [...staticUrls, ...propertyUrls]
+      .map(
+        (u) => `  <url>
+    <loc>${escapeXml(u.loc)}</loc>${
+          u.lastmod ? `\n    <lastmod>${u.lastmod}</lastmod>` : ""
+        }
+    <changefreq>${u.changefreq}</changefreq>
+    <priority>${u.priority}</priority>
+  </url>`
+      )
+      .join("\n");
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls}
+</urlset>`;
+
+    res.header("Content-Type", "application/xml; charset=utf-8");
+    res.status(200).send(xml);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Dynamic XML sitemap (both /sitemap.xml and /api/sitemap.xml)
+app.get("/sitemap.xml", serveSitemap);
+app.get("/api/sitemap.xml", serveSitemap);
 
 // Health check
 app.get("/api/health", async (req, res, next) => {
