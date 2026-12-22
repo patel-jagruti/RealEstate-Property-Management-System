@@ -1,0 +1,84 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum PropertyType {
+  APARTMENT
+  HOUSE
+  VILLA
+  PLOT
+  COMMERCIAL
+}
+
+enum PropertyStatus {
+  AVAILABLE
+  SOLD
+  RENTED
+  INACTIVE
+}
+
+enum ListingType {
+  SALE
+  RENT
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+enum CustomerType {
+  BUYER
+  TENANT
+}
+
+enum EnquiryType {
+  BUYING
+  RENTING
+}
+
+model Property {
+  id          String         @id @default(cuid())
+  title       String
+  description String         @db.Text
+  price       Decimal        @db.Decimal(14, 2)
+  location    String
+  address     String?
+  bedrooms    Int            @default(0)
+  bathrooms   Int            @default(0)
+  area        Float
+  propertyType PropertyType
+  listingType ListingType
+  status      PropertyStatus @default(AVAILABLE)
+  imageUrl    String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  bookings    Booking[]
+}
+
+model Booking {
+  id             String        @id @default(cuid())
+  idempotencyKey String        @unique
+  fullName       String
+  email          String
+  phone          String
+  customerType   CustomerType
+  enquiryType    EnquiryType
+  visitDate      DateTime
+  visitTime      String
+  visitors       Int           @default(1)
+  message        String?       @db.Text
+  status         BookingStatus @default(PENDING)
+  propertyId     String
+  property       Property      @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}

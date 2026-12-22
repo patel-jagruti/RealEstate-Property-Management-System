@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Build files
+dist/
+build/
+
+# Sensitive test files
+csrf-cookies.txt
+
+# Logs
+*.log
+
+# IDE and system files
+.vscode/
+.DS_Store
+Thumbs.db
